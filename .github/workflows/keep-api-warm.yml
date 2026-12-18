@@ -1,36 +1,24 @@
-name: Keep Render API warm
+name: Keep Render APIs warm
 
+# Render's free tier sleeps after 15 idle minutes, and waking takes up to a minute.
+# This pings both of Monish's Render APIs (Crop Expert and Airbnc) every 10 minutes,
+# 8 AM–8 PM Pacific on weekdays, when recruiters are likely to visit. Both services share
+# Render's 750 free hours a month: 24/7 for both would be ~1,490 h, this is ~540 h.
+# It lives in a public repo because public repos get unlimited Actions minutes.
+# GitHub switches off schedules in public repos after 60 quiet days; the private
+# monishpatalay/keep-alive repo switches this one back on every day.
 on:
   schedule:
-    - cron: '*/10 * * * *'
-    - cron: '0 6 * * *'
+    - cron: '*/10 16-23 * * 1-5' # 8 AM–4 PM PST, Mon–Fri
+    - cron: '*/10 0-3 * * 2-6'   # 4–8 PM PST, the same weekdays (next day in UTC)
   workflow_dispatch: {}
 
 jobs:
   ping:
-    if: github.event.schedule == '*/10 * * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - name: Ping API
-        run: curl -sS -o /dev/null -w "%{http_code}" https://crop-expert-api.onrender.com/ping
-
-  keepalive:
-    if: github.event.schedule == '0 6 * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Commit a marker if the repo has been quiet for 45+ days
+      - name: Ping APIs
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          days_idle=$(( ($(date +%s) - $(git log -1 --format=%ct)) / 86400 ))
-          if [ "$days_idle" -ge 45 ]; then
-            date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/keepalive-timestamp.txt
-            git add .github/keepalive-timestamp.txt
-            git commit -m "chore: keepalive commit to prevent scheduled workflows being disabled"
-            git push
-          else
-            echo "Repo had activity $days_idle days ago, no keepalive commit needed."
-          fi
+          for u in https://crop-expert-api.onrender.com/ping https://airbnc-api.onrender.com/test; do
+            curl -sS -o /dev/null -m 90 --retry 2 -w "%{http_code} $u\n" "$u" || echo "::warning::$u did not answer"
+          done
